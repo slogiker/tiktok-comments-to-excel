@@ -39,7 +39,7 @@ def api_request(path: str, token: str, *, params: dict | None = None,
         messages = {
             401: "Apify rejected the token. Copy a fresh one from API & Integrations.",
             402: "Check your Apify plan and available credits.",
-            403: "Apify denied access. Check token permissions and your paid plan.",
+            403: "Apify denied access. Check your token permissions and account settings.",
             429: "Apify is rate-limiting requests. Check your runs before trying again.",
         }
         message = messages.get(exc.code, f"Apify returned HTTP {exc.code}.")
