@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TikTok Comments to Excel</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">EXCEL EXPORTER</p>
+    <h1>TikTok Comments to Excel</h1>
+    <p>Pick one public TikTok video, choose what to keep, and download a spreadsheet.</p>
+  </header>
+  <form id="export" data-key="{{ csrf }}" method="post" action="{{ url_for('export') }}" autocomplete="off">
+    <fieldset>
+      <legend>1. Choose the source</legend>
+      <div class="options mode">
+        <label><input type="radio" name="mode" value="demo" checked> Try with sample data</label>
+        <label><input type="radio" name="mode" value="live"> Use a TikTok video</label>
+      </div>
+      <p id="demo-note" class="note">Creates a real Excel file with fictional comments. No account, internet call, or charge.</p>
+      <div id="live-settings" hidden>
+        <label for="video">Full TikTok video link</label>
+        <input id="video" name="video" type="url" maxlength="2000" placeholder="https://www.tiktok.com/@creator/video/…" aria-describedby="link-help">
+        <p id="link-help" class="note">If you have a short share link, open it first and copy the full link from your address bar.</p>
+        <label for="token">Apify API token</label>
+        <input id="token" name="token" type="password" maxlength="250" aria-describedby="token-help" spellcheck="false">
+        <p id="token-help" class="note">Get it from <a href="https://console.apify.com/settings/integrations" target="_blank" rel="noopener noreferrer">Apify → API &amp; Integrations</a>. The app doesn’t save it.</p>
+        <label class="confirm"><input type="checkbox" name="confirm" id="confirm"> I understand live exports require a paid Apify plan and can use my credits. This app requests a ${{ max_charge }} USD cap per run.</label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>2. Pick what to export</legend>
+      <label for="limit">Maximum rows (1–{{ max_rows }})</label>
+      <input id="limit" name="limit" type="number" min="1" max="{{ max_rows }}" value="100" required>
+      <label><input type="checkbox" name="replies"> Include replies <span class="note">(can cost more in live mode)</span></label>
+      <p class="caption" id="column-label">Excel columns</p>
+      <div class="options" role="group" aria-labelledby="column-label">
+        {% for key, label, width, default in fields %}
+        <label><input type="checkbox" name="columns" value="{{ key }}" {% if default %}checked{% endif %}> {{ label }}</label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>3. Set up the spreadsheet</legend>
+      <label for="sheet">Workbook</label>
+      <select id="sheet" name="sheet">
+        <option value="summary">Comments + summary sheet</option>
+        <option value="comments">Comments only</option>
+      </select>
+      <label for="order">Sort rows</label>
+      <select id="order" name="order">
+        <option value="original">Original order</option>
+        <option value="likes">Most liked first (within the export)</option>
+      </select>
+    </fieldset>
+    <button id="download" type="submit">Download demo Excel</button>
+    <p id="status" role="status" tabindex="-1"></p>
+  </form>
+  <noscript><p>Enable JavaScript in your browser to download a spreadsheet.</p></noscript>
+</main>
+</body>
+</html>
