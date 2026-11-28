@@ -7,7 +7,7 @@ from threading import Lock, Timer
 from flask import Flask, Response, jsonify, render_template, request, send_file
 from werkzeug.serving import make_server
 
-from apify_api import ExportError, MAX_CHARGE_USD, fetch_comments
+from tikwm import ExportError, fetch_comments
 from workbook import FIELDS, make_workbook
 
 MAX_ROWS = 500
@@ -23,9 +23,7 @@ DEMO = [
      "create_time": 1762507200, "reply_comment_total": 0, "comment_language": "en",
      "user": {"unique_id": "sample_sam"}},
 ]
-DEMO_REPLY = {"cid": "9000000000000000004", "reply_id": "9000000000000000001",
-              "text": "Glad it helped!", "digg_count": 2, "create_time": 1762508400,
-              "reply_comment_total": 0, "comment_language": "en", "user": {"unique_id": "sample_creator"}}
+
 
 
 def create_app() -> Flask:
@@ -47,8 +45,7 @@ def create_app() -> Flask:
 
     @app.get("/")
     def index() -> str:
-        return render_template("index.html", fields=FIELDS, csrf=csrf, max_rows=MAX_ROWS,
-                               max_charge=MAX_CHARGE_USD)
+        return render_template("index.html", fields=FIELDS, csrf=csrf, max_rows=MAX_ROWS)
 
     @app.post("/export")
     def export() -> Response | tuple[Response, int]:
@@ -63,24 +60,20 @@ def create_app() -> Flask:
             return jsonify(error=f"Enter a row limit between 1 and {MAX_ROWS}."), 400
         limit = int(count)
         demo = form.get("mode") == "demo"
-        replies = form.get("replies") == "on"
+
         url = ""
         if demo:
-            rows = (DEMO + ([DEMO_REPLY] if replies else []))[:limit]
+            rows = DEMO[:limit]
         else:
             match = VIDEO.fullmatch(form.get("video", "").strip())
             if not match:
                 return jsonify(error="Open the video on TikTok and copy the full video URL from the address bar (not the short share link)."), 400
             url = "https://www.tiktok.com/" + match.group("path")
-            token = form.get("token", "").strip()
-            if not re.fullmatch(r"[A-Za-z0-9_-]{12,250}", token):
-                return jsonify(error="Paste your Apify API token from API & Integrations."), 400
-            if form.get("confirm") != "on":
-                return jsonify(error="Confirm the run charges before starting a live export."), 400
+
             if not live_lock.acquire(blocking=False):
                 return jsonify(error="A live export is already running. Wait for it to finish."), 409
             try:
-                rows = fetch_comments(url, limit, replies, token)
+                rows = fetch_comments(url, limit)
             except ExportError as exc:
                 return jsonify(error=str(exc)), 502
             finally:

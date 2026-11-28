@@ -5,12 +5,12 @@ from unittest.mock import patch
 
 from openpyxl import load_workbook
 
-from apify_api import ExportError, fetch_comments
+from tikwm import ExportError, fetch_comments
 from app import create_app
 from workbook import make_workbook
 
 URL = "https://www.tiktok.com/@sample/video/9000000000000000000"
-TOKEN = "apify_api_fake_token_for_tests"
+
 
 
 class AppTests(unittest.TestCase):
@@ -27,16 +27,16 @@ class AppTests(unittest.TestCase):
 
     @patch("app.fetch_comments")
     def test_demo_downloads_a_real_sorted_workbook_without_network(self, fetch):
-        response = self.export(replies="on", order="likes")
+        response = self.export(order="likes")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.headers["X-Export-Rows"], "4")
+        self.assertEqual(response.headers["X-Export-Rows"], "3")
         self.assertIn("tiktok-comments-demo.xlsx", response.headers["Content-Disposition"])
         book = load_workbook(BytesIO(response.data))
         self.assertEqual(book.sheetnames, ["Demo comments", "Summary"])
-        self.assertEqual([row[0] for row in book.active.iter_rows(min_row=2, min_col=2, values_only=True)], [42, 17, 8, 2])
-        self.assertEqual(book.active.auto_filter.ref, "A1:B5")
+        self.assertEqual([row[0] for row in book.active.iter_rows(min_row=2, min_col=2, values_only=True)], [42, 17, 8])
+        self.assertEqual(book.active.auto_filter.ref, "A1:B4")
         self.assertEqual(book.active.freeze_panes, "A2")
-        self.assertEqual(book["Summary"]["B3"].value, 4)
+        self.assertEqual(book["Summary"]["B3"].value, 3)
         fetch.assert_not_called()
 
     def test_no_columns_and_out_of_range_limits_are_rejected(self):
@@ -50,29 +50,28 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.client.get("/", base_url="http://example.test").status_code, 400)
 
     @patch("app.fetch_comments")
-    def test_live_requires_full_tiktok_link_token_and_confirmation(self, fetch):
-        for url, token, confirm in [("https://vm.tiktok.com/abc", TOKEN, "on"),
-                                    (URL, "bad", "on"), (URL, TOKEN, "off")]:
-            with self.subTest(url=url, confirm=confirm):
-                self.assertEqual(self.export(mode="live", video=url, token=token, confirm=confirm).status_code, 400)
+    def test_live_requires_a_full_tiktok_link(self, fetch):
+        for url in ("https://vm.tiktok.com/abc", "https://example.com/@sample/video/9000000000000000000"):
+            with self.subTest(url=url):
+                self.assertEqual(self.export(mode="live", video=url).status_code, 400)
         fetch.assert_not_called()
 
     @patch("app.fetch_comments", return_value=[{"text": "Example", "digg_count": 0, "cid": "9000000000000000005"}])
     def test_valid_live_form_passes_arguments_and_downloads_selected_columns(self, fetch):
-        response = self.export(mode="live", video=URL + "?tracking=1", token=TOKEN, confirm="on",
-                               replies="on", columns=["cid", "likes"], limit="500", sheet="comments")
-        fetch.assert_called_once_with(URL, 500, True, TOKEN)
+        response = self.export(mode="live", video=URL + "?tracking=1",
+                               columns=["cid", "likes"], limit="500", sheet="comments")
+        fetch.assert_called_once_with(URL, 500)
         self.assertEqual(response.status_code, 200)
-        self.assertNotIn(TOKEN.encode(), response.data)
+
         book = load_workbook(BytesIO(response.data))
         self.assertEqual(book.sheetnames, ["Comments"])
         self.assertEqual(list(book.active.values), [("Likes", "Comment ID"), (0, "9000000000000000005")])
 
-    @patch("app.fetch_comments", side_effect=ExportError("Apify rejected the token."))
+    @patch("app.fetch_comments", side_effect=ExportError("TikWM is rate-limiting requests."))
     def test_live_error_can_be_shown_in_browser(self, fetch):
-        response = self.export(mode="live", video=URL, token=TOKEN, confirm="on")
+        response = self.export(mode="live", video=URL)
         self.assertEqual(response.status_code, 502)
-        self.assertEqual(response.json["error"], "Apify rejected the token.")
+        self.assertEqual(response.json["error"], "TikWM is rate-limiting requests.")
 
 
 class WorkbookTests(unittest.TestCase):
@@ -91,25 +90,26 @@ class WorkbookTests(unittest.TestCase):
         self.assertEqual(load_workbook(excel).active.max_row, 2)
 
 
-class ActorTests(unittest.TestCase):
-    @patch("apify_api.sleep")
-    @patch("apify_api.api_request", side_effect=[{"data": {"id": "demoRun", "status": "RUNNING"}},
-                                                {"data": {"status": "SUCCEEDED", "defaultDatasetId": "demoDataset"}},
-                                                [{"cid": "1", "text": "Demo"}, {"cid": "2"}]])
-    def test_actor_contract_posts_once_polls_and_limits_result(self, api, wait):
-        self.assertEqual(fetch_comments(URL, 1, True, TOKEN), [{"cid": "1", "text": "Demo"}])
-        start, poll, items = api.call_args_list
-        self.assertEqual(start.args, ("actors/epctex~tiktok-comment-scraper/runs", TOKEN))
-        self.assertEqual(start.kwargs["payload"], {"startUrls": [URL], "includeReplies": True, "maxItems": 1})
-        self.assertEqual(start.kwargs["params"]["maxTotalChargeUsd"], "0.25")
-        self.assertEqual(poll.args[0], "actor-runs/demoRun")
-        self.assertEqual(items.args[0], "datasets/demoDataset/items")
+class TikwmTests(unittest.TestCase):
+    @patch("tikwm.sleep")
+    @patch("tikwm.get_page", side_effect=[
+        {"comments": [{"id": "1", "text": "Demo", "reply_total": 3}], "hasMore": True, "cursor": 1},
+        {"comments": [{"id": "1"}, {"id": "2"}, {"id": "3"}], "hasMore": False},
+    ])
+    def test_pagination_deduplicates_and_respects_requested_count(self, request_page, wait):
+        result = fetch_comments(URL, 2)
+        self.assertEqual([r["cid"] for r in result], ["1", "2"])
+        self.assertEqual(result[0]["reply_comment_total"], 3)
+        self.assertEqual([call.args for call in request_page.call_args_list], [(URL, 2, 0), (URL, 1, 1)])
 
-    @patch("apify_api.api_request", return_value={"data": {"id": "demoRun", "status": "FAILED"}})
-    def test_failed_run_not_retried(self, api):
-        with self.assertRaisesRegex(ExportError, "failed.*demoRun"):
-            fetch_comments(URL, 10, False, TOKEN)
-        api.assert_called_once()
+    @patch("tikwm.get_page", return_value={"comments": [], "hasMore": False})
+    def test_no_comments_is_a_valid_result(self, request_page):
+        self.assertEqual(fetch_comments(URL, 10), [])
+
+    @patch("tikwm.get_page", return_value={"comments": [], "hasMore": True, "cursor": 0})
+    def test_stuck_pagination_reports_error(self, request_page):
+        with self.assertRaisesRegex(ExportError, "stopped paging"):
+            fetch_comments(URL, 10)
 
 
 if __name__ == "__main__":

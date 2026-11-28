@@ -13,10 +13,7 @@ function setMode() {
     control.required = !demo;
   }
   button.textContent = demo ? 'Download demo Excel' : 'Export to Excel';
-  if (demo) {
-    form.elements.token.value = '';
-    form.elements.confirm.checked = false;
-  }
+
 }
 form.querySelectorAll('[name="mode"]').forEach(radio => radio.addEventListener('change', setMode));
 setMode();
@@ -34,15 +31,13 @@ form.addEventListener('submit', async (event) => {
   const radios = [...form.querySelectorAll('[name="mode"]')];
   radios.forEach(radio => radio.disabled = true);
   button.disabled = true;
-  form.elements.token.value = '';
-  form.elements.confirm.checked = false;
-  status.textContent = demo ? 'Building your demo workbook…' : 'Fetching comments from Apify. Keep this page open; it can take a few minutes.';
+  status.textContent = demo ? 'Building your demo workbook…' : 'Fetching public comments. Keep this page open; larger exports can take a minute.';
   try {
     const response = await fetch(form.action, {method: 'POST', body: data,
       headers: {'X-Export-Key': form.dataset.key}});
     if (!response.ok) {
       const info = await response.json().catch(() => ({}));
-      const fallback = demo ? 'Could not generate the example.' : 'Export failed. Check Apify Console before retrying.';
+      const fallback = demo ? 'Could not generate the example.' : 'Export failed. Check the video link and try again later.';
       status.textContent = info.error || fallback;
       return;
     }
@@ -57,7 +52,7 @@ form.addEventListener('submit', async (event) => {
     const count = Number(response.headers.get('X-Export-Rows'));
     status.textContent = count ? `Downloaded ${count} ${count === 1 ? 'row' : 'rows'}. Look in your browser’s downloads.` : 'No comments were returned. The downloaded workbook contains column headers only.';
   } catch {
-    status.textContent = demo ? 'Could not reach the local app. Check that it is still running.' : 'Connection lost. Check Apify Console before retrying; a run might have started.';
+    status.textContent = 'Could not reach the local app. Check that it is still running.';
   } finally {
     button.disabled = false;
     radios.forEach(radio => radio.disabled = false);
