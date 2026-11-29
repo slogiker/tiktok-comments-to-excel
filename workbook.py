@@ -15,9 +15,9 @@ FIELDS = (
     ("likes", "Likes", 12, True),
     ("posted", "Posted (UTC)", 23, True),
     ("replies", "Reply count", 16, True),
-    ("language", "Language", 14, False),
+
     ("cid", "Comment ID", 25, False),
-    ("reply_id", "Reply reference", 25, False),
+
     ("video", "Video URL", 48, False),
 )
 
@@ -43,9 +43,9 @@ def normalize(row: dict, url: str) -> dict:
     return {
         "text": row.get("text"), "username": user.get("unique_id") if isinstance(user, dict) else None,
         "likes": number(row.get("digg_count")), "posted": date,
-        "replies": number(row.get("reply_comment_total")), "language": row.get("comment_language"),
+        "replies": number(row.get("reply_comment_total")),
         "cid": str(row["cid"]) if row.get("cid") is not None else None,
-        "reply_id": str(row["reply_id"]) if row.get("reply_id") not in (None, 0, "0") else None,
+
         "video": url,
     }
 
@@ -95,7 +95,7 @@ def make_workbook(raw: list[dict], selected: set[str], *, summary: bool, url: st
         sheet = book.create_sheet("Summary")
         likes = [row["likes"] for row in rows if row["likes"] is not None]
         data = [["Metric", "Value"], ["Source", "Fictional demo data" if demo else url],
-                ["Exported rows (comments and any replies)", len(rows)]]
+                ["Exported comments", len(rows)]]
         if "likes" in selected:
             data += [["Total likes on exported rows", sum(likes) if likes else None],
                      ["Most likes on one row", max(likes) if likes else None]]
